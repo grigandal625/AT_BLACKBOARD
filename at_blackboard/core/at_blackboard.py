@@ -1,15 +1,18 @@
 from typing import Dict
 from typing import List
 from typing import Optional
-from typing import TypedDict
 from typing import Union
 
 from at_queue.core.at_component import ATComponent
 from at_queue.core.session import ConnectionParameters
 from at_queue.utils.decorators import authorized_method
+from pydantic import BaseModel
+from pydantic import ConfigDict
 
 
-class BBItemDict(TypedDict):
+class BBItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     ref: str
     value: Optional[Union[str, int, float, bool]]
     belief: Optional[Union[int, float]]
@@ -17,12 +20,14 @@ class BBItemDict(TypedDict):
     accuracy: Optional[Union[int, float]]
 
 
-class EBBItemDict(BBItemDict):
-    value: Optional[Union[str, int, float, bool]]
+class BBItemInput(BBItem):
+    belief: Optional[Union[int, float]] = None
+    probability: Optional[Union[int, float]] = None
+    accuracy: Optional[Union[int, float]] = None
 
 
 class ATBlackBoard(ATComponent):
-    _bb: Dict[str, Dict[str, BBItemDict]]
+    _bb: Dict[str, Dict[str, dict]]
 
     def __init__(self, connection_parameters: ConnectionParameters, *args, **kwargs):
         super().__init__(connection_parameters, *args, **kwargs)
@@ -38,7 +43,7 @@ class ATBlackBoard(ATComponent):
         accuracy: Optional[Union[int, float]] = None,
         auth_token: str = None,
         **kwargs,
-    ) -> BBItemDict:
+    ) -> BBItem:
         auth_token = auth_token or "default"
         auth_token_or_user_id = await self.get_user_id_or_token(auth_token, raize_on_failed=False)
         dir_key = auth_token_or_user_id
@@ -49,7 +54,7 @@ class ATBlackBoard(ATComponent):
             self._bb[dir_key] = dir
             return self.empty_item
 
-        item: BBItemDict = {}
+        item: Dict = {}
         item["ref"] = ref
         item["value"] = value
         item["belief"] = belief
@@ -62,39 +67,29 @@ class ATBlackBoard(ATComponent):
         return item
 
     @authorized_method
-    async def set_items(self, items: List[BBItemDict], auth_token: str = None) -> List[BBItemDict]:
+    async def set_items(self, items: List[BBItemInput], auth_token: str = None) -> List[BBItem]:
         auth_token = auth_token or "default"
         auth_token_or_user_id = await self.get_user_id_or_token(auth_token, raize_on_failed=False)
         dir_key = auth_token_or_user_id
         dir = self._bb.get(dir_key, {})
 
-        result = []
+        result: List[dict] = []
         for item in items:
-            ref = item["ref"]
-            value = item["value"]
-            belief = item.get("belief")
-            probability = item.get("probability")
-            accuracy = item.get("accuracy")
+            data = item.model_dump()
+            ref = data["ref"]
 
-            if value is None:
+            if data["value"] is None:
                 dir.pop(ref, None)
                 self._bb[dir_key] = dir
                 return self.empty_item
 
-            item: BBItemDict = {}
-            item["ref"] = ref
-            item["value"] = value
-            item["belief"] = belief
-            item["probability"] = probability
-            item["accuracy"] = accuracy
-
-            dir[ref] = item
+            dir[ref] = data
             self._bb[dir_key] = dir
-            result.append(item)
+            result.append(data)
         return result
 
     @authorized_method
-    async def get_item(self, ref: str, auth_token: str = None) -> EBBItemDict:
+    async def get_item(self, ref: str, auth_token: str = None) -> BBItem:
         auth_token = auth_token or "default"
         auth_token_or_user_id = await self.get_user_id_or_token(auth_token, raize_on_failed=False)
         dir_key = auth_token_or_user_id
@@ -106,7 +101,7 @@ class ATBlackBoard(ATComponent):
         return item
 
     @authorized_method
-    async def get_items(self, refs: List[str], auth_token: str = None) -> List[EBBItemDict]:
+    async def get_items(self, refs: List[str], auth_token: str = None) -> List[BBItem]:
         auth_token = auth_token or "default"
         auth_token_or_user_id = await self.get_user_id_or_token(auth_token, raize_on_failed=False)
         dir_key = auth_token_or_user_id
@@ -122,7 +117,7 @@ class ATBlackBoard(ATComponent):
         return result
 
     @authorized_method
-    async def get_all_items(self, auth_token: str = None) -> List[BBItemDict]:
+    async def get_all_items(self, auth_token: str = None) -> List[BBItem]:
         auth_token = auth_token or "default"
         auth_token_or_user_id = await self.get_user_id_or_token(auth_token, raize_on_failed=False)
         dir_key = auth_token_or_user_id
@@ -141,7 +136,7 @@ class ATBlackBoard(ATComponent):
 
     @property
     def empty_item(self):
-        item: EBBItemDict = {}
+        item: Dict = {}
         item["ref"] = None
         item["value"] = None
         item["belief"] = None
